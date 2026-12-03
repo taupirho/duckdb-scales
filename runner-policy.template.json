@@ -1,0 +1,96 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DiscoverEngines",
+      "Effect": "Allow",
+      "Action": [
+        "athena:ListEngineVersions"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DemoWorkgroups",
+      "Effect": "Allow",
+      "Action": [
+        "athena:CreateWorkGroup",
+        "athena:GetWorkGroup",
+        "athena:StartQueryExecution",
+        "athena:GetQueryExecution",
+        "athena:GetQueryResults",
+        "athena:StopQueryExecution",
+        "athena:DeleteWorkGroup"
+      ],
+      "Resource": "arn:aws:athena:us-east-1:ACCOUNT_ID:workgroup/scales-two-*"
+    },
+    {
+      "Sid": "DemoCatalog",
+      "Effect": "Allow",
+      "Action": [
+        "glue:CreateDatabase",
+        "glue:GetDatabase",
+        "glue:CreateTable",
+        "glue:GetTable",
+        "glue:GetPartitions",
+        "glue:BatchCreatePartition",
+        "glue:DeleteTable",
+        "glue:DeleteDatabase"
+      ],
+      "Resource": [
+        "arn:aws:glue:us-east-1:ACCOUNT_ID:catalog",
+        "arn:aws:glue:us-east-1:ACCOUNT_ID:database/scales_two_*",
+        "arn:aws:glue:us-east-1:ACCOUNT_ID:table/scales_two_*/*"
+      ]
+    },
+    {
+      "Sid": "ReadPublicBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:GetBucketLocation"
+      ],
+      "Resource": "arn:aws:s3:::blogpost-sparkoneks-us-east-1"
+    },
+    {
+      "Sid": "ReadPublicData",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject"
+      ],
+      "Resource": "arn:aws:s3:::blogpost-sparkoneks-us-east-1/blog/BLOG_TPCDS-TEST-3T-partitioned/catalog_sales/*"
+    },
+    {
+      "Sid": "DemoBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:CreateBucket",
+        "s3:DeleteBucket",
+        "s3:ListBucket",
+        "s3:GetBucketLocation",
+        "s3:PutBucketPublicAccessBlock"
+      ],
+      "Resource": "arn:aws:s3:::scales-two-ACCOUNT_ID-*"
+    },
+    {
+      "Sid": "DemoObjects",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": "arn:aws:s3:::scales-two-ACCOUNT_ID-*/*"
+    },
+    {
+      "Sid": "AthenaServiceRole",
+      "Effect": "Allow",
+      "Action": "iam:CreateServiceLinkedRole",
+      "Resource": "arn:aws:iam::ACCOUNT_ID:role/aws-service-role/ops.athena.amazonaws.com/*",
+      "Condition": {
+        "StringEquals": {
+          "iam:AWSServiceName": "ops.athena.amazonaws.com"
+        }
+      }
+    }
+  ]
+}

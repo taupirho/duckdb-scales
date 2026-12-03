@@ -1,0 +1,156 @@
+{
+  "Name": "catalog_sales",
+  "TableType": "EXTERNAL_TABLE",
+  "Parameters": {
+    "EXTERNAL": "TRUE",
+    "classification": "parquet"
+  },
+  "StorageDescriptor": {
+    "Columns": [
+      {
+        "Name": "cs_sold_time_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_ship_date_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_bill_customer_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_bill_cdemo_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_bill_hdemo_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_bill_addr_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_ship_customer_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_ship_cdemo_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_ship_hdemo_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_ship_addr_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_call_center_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_catalog_page_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_ship_mode_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_warehouse_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_item_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_promo_sk",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_order_number",
+        "Type": "bigint"
+      },
+      {
+        "Name": "cs_quantity",
+        "Type": "int"
+      },
+      {
+        "Name": "cs_wholesale_cost",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_list_price",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_sales_price",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_ext_discount_amt",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_ext_sales_price",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_ext_wholesale_cost",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_ext_list_price",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_ext_tax",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_coupon_amt",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_ext_ship_cost",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_net_paid",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_net_paid_inc_tax",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_net_paid_inc_ship",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_net_paid_inc_ship_tax",
+        "Type": "decimal(7,2)"
+      },
+      {
+        "Name": "cs_net_profit",
+        "Type": "decimal(7,2)"
+      }
+    ],
+    "InputFormat": "org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat",
+    "OutputFormat": "org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat",
+    "SerdeInfo": {
+      "SerializationLibrary": "org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe"
+    },
+    "Location": ""
+  },
+  "PartitionKeys": [
+    {
+      "Name": "cs_sold_date_sk",
+      "Type": "int"
+    }
+  ]
+}

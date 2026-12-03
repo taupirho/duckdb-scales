@@ -1,0 +1,7 @@
+{
+  "rows": 250000,
+  "bytes": 18845211,
+  "sha256": "d28bffe9e85d53ea29ab727ea11c5b455bc21bb45ce05a75c01510583a8f96f8",
+  "source_partition": "cs_sold_date_sk=2451545",
+  "selection": "first 250000 physical rows from the saved source file, one thread; convenience subset"
+}
