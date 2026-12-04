@@ -160,7 +160,7 @@ Replace `REPLACE_WITH_RUN_DIRECTORY` with that full evidence path, preserving th
 .\cleanup.ps1
 ```
 
-This deletes the small uploaded object/bucket, Glue definitions and workgroups, including workgroup query history. It retains local evidence, the public source and Athena's shared service role. Cleanup stops on checked deletion failures and needs review after partial setup or partial deletion. It isn't an automatic rollback.
+Cleanup first cancels the capacity reservation recorded in resources.json, using CapacityProfile (or Profile for older records), and waits up to five minutes for CANCELLED with zero allocated DPUs. Already-cancelled reservations are left as they are. If cancellation fails or release is not confirmed, cleanup stops before deleting other resources. It never cancels unrelated account reservations. It then deletes the small uploaded object/bucket, Glue definitions and workgroups, including workgroup query history. It retains local evidence, the public source and Athena's shared service role. Cleanup stops on checked deletion failures and needs review after partial setup or partial deletion. It isn't an automatic rollback.
 
 ## Test data
 
