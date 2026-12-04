@@ -1,6 +1,7 @@
 param(
     [string]$Profile = 'scales-demo',
     [string]$CaBundle = '',
+    [string]$CapacityProfile = '',
     [switch]$Execute
 )
 $ErrorActionPreference = 'Stop'
@@ -14,10 +15,18 @@ function AwsJson([string[]]$Arguments) {
     if ($reply) { ($reply -join [Environment]::NewLine) | ConvertFrom-Json }
 }
 function SaveJson($Object, $Path) {
-    $Object | ConvertTo-Json -Depth 40 | Set-Content -Encoding ascii $Path
+    ConvertTo-Json -InputObject $Object -Depth 40 | Set-Content -Encoding ascii $Path
 }
 # 1. Check access and the local CLI model.
+if (!$CapacityProfile) { throw 'Set -CapacityProfile to an IAM profile permitted to manage Athena reservations.' }
 $identity = AwsJson @('sts','get-caller-identity')
+function CapacityAws([string[]]$Arguments) {
+    $reply = & aws @Arguments --profile $CapacityProfile --region us-east-1 --output json
+    if ($LASTEXITCODE) { throw "Capacity command failed: $($Arguments[0..1] -join ' ')" }
+    if ($reply) { ($reply -join [Environment]::NewLine) | ConvertFrom-Json }
+}
+$capacityIdentity = CapacityAws @('sts','get-caller-identity')
+if ($capacityIdentity.Account -ne $identity.Account) { throw 'Query and capacity profiles must use the same AWS account.' }
 $engines = AwsJson @('athena','list-engine-versions')
 $model = AwsJson @('athena','create-work-group','--generate-cli-skeleton','input')
 if ('DuckDB' -notin $engines.EngineVersions.SelectedEngineVersion) { throw 'DuckDB is unavailable here.' }
@@ -33,19 +42,23 @@ $suffix = [guid]::NewGuid().ToString('N').Substring(0,10)
 $tag = "scales-two-$suffix"
 $db = "scales_two_$suffix"
 $bucket = "scales-two-$($identity.Account)-$suffix"
-$groups = @("$tag-v3","$tag-duckdb")
+$groups = @("$tag-v3","$tag-duckdb","$tag-v3-reserved16")
+$reservation = "$tag-capacity16"
 $passDir = (New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot $tag)).FullName
-SaveJson @{Account=$identity.Account;Region='us-east-1';Profile=$Profile;Database=$db;Bucket=$bucket;Workgroups=$groups} (Join-Path $passDir 'resources.json')
+SaveJson @{Account=$identity.Account;Region='us-east-1';Profile=$Profile;Database=$db;Bucket=$bucket;Workgroups=$groups;CapacityReservation=$reservation;CapacityProfile=$CapacityProfile;LargeAthenaMode='Provisioned16'} (Join-Path $passDir 'resources.json')
 
-# 3. Create two workgroups with managed query results.
+# 3. Create three workgroups with managed query results.
 foreach ($name in $groups) {
     $cfg = @{
         EnforceWorkGroupConfiguration = $true
         PublishCloudWatchMetricsEnabled = $false
+        ManagedQueryResultsConfiguration = @{Enabled=$true}
     }
-    if ($name -eq $groups[0]) {
+    if ($name -ne $groups[1]) {
         $cfg.EngineVersion = @{SelectedEngineVersion='Athena engine version 3'}
-        $cfg.ManagedQueryResultsConfiguration = @{Enabled=$true}
+        if ($name -eq $groups[2]) {
+            $cfg.EngineConfiguration = @{Classifications=@(@{Name='athena-query-engine-properties';Properties=@{'min-dpu-count'='16';'max-dpu-count'='16'}})}
+        }
     } else {
         $cfg.EngineVersion = @{SelectedEngineVersion='DuckDB'}
         $cfg.EngineConfiguration = @{
@@ -114,7 +127,10 @@ if (Compare-Object $values $actual) { throw 'Partition registration differs from
 # 6. Submit and collect the four timed queries.
 function RunQuery($label,$name,$sql) {
     $sql | Set-Content -Encoding ascii (Join-Path $passDir "$label.sql")
-    $id = (AwsJson @('athena','start-query-execution','--work-group',$name,'--query-string',$sql)).QueryExecutionId
+    $arguments = @('athena','start-query-execution','--work-group',$name,'--query-string',$sql)
+    if ($name -ne $groups[1]) { $arguments += @('--result-reuse-configuration','ResultReuseByAgeConfiguration={Enabled=false}') }
+    $id = (AwsJson $arguments).QueryExecutionId
+    $script:activeQueryId = $id
     $id | Set-Content (Join-Path $passDir "$label-id.txt")
     $deadline = [DateTime]::UtcNow.AddMinutes(5)
     $stopping = $false
@@ -129,17 +145,64 @@ function RunQuery($label,$name,$sql) {
         Start-Sleep -Seconds 2
     } while ($true)
     if ($q.Status.State -ne 'SUCCEEDED') { throw ($q.Status | ConvertTo-Json -Depth 10) }
+    if ($q.Statistics.ResultReuseInformation.ReusedPreviousResult) { throw 'Result reuse invalidates this timing.' }
+    if ($label -eq 'large-v3') {
+        # A configured reservation alone is insufficient evidence of its use.
+        for ($attempt=0; $attempt -lt 6 -and $null -eq $q.Statistics.DpuCount; $attempt++) {
+            Start-Sleep -Seconds 20
+            $q = (AwsJson @('athena','get-query-execution','--query-execution-id',$id)).QueryExecution
+            SaveJson $q (Join-Path $passDir "$label-execution.json")
+        }
+        if ($q.Statistics.DpuCount -ne 16) { throw 'Large Athena query did not report 16 DPUs. Evidence retained; do not include it as a verified comparison.' }
+    }
     $rows = AwsJson @('athena','get-query-results','--query-execution-id',$id)
     SaveJson $rows (Join-Path $passDir "$label-results.json")
 }
-foreach ($kind in @('small','large')) {
-    $sql = (Get-Content -Raw (Join-Path $PSScriptRoot "$kind.sql")).Replace('scales_demo.',$db+'.')
-    $order = if ($kind -eq 'small') {0,1} else {1,0}
-    foreach ($index in $order) {
-        $engine = if ($index -eq 0) {'v3'} else {'duckdb'}
-        RunQuery "$kind-$engine" $groups[$index] $sql
+$smallSql = (Get-Content -Raw (Join-Path $PSScriptRoot 'small.sql')).Replace('scales_demo.',$db+'.')
+RunQuery 'small-v3' $groups[0] $smallSql
+RunQuery 'small-duckdb' $groups[1] $smallSql
+$largeSql = (Get-Content -Raw (Join-Path $PSScriptRoot 'large.sql')).Replace('scales_demo.',$db+'.')
+RunQuery 'large-duckdb' $groups[1] $largeSql
+
+# Only the large Athena query uses reserved capacity. No on-demand large query is submitted.
+try {
+    CapacityAws @('athena','create-capacity-reservation','--name',$reservation,'--target-dpus','16') | Out-Null
+    $deadline = [DateTime]::UtcNow.AddMinutes(32)
+    do {
+        $cap = CapacityAws @('athena','get-capacity-reservation','--name',$reservation)
+        SaveJson $cap (Join-Path $passDir 'reservation.json')
+        if ($cap.CapacityReservation.Status -eq 'ACTIVE' -and $cap.CapacityReservation.AllocatedDpus -eq 16) { break }
+        if ($cap.CapacityReservation.Status -in 'FAILED','CANCELLED' -or [DateTime]::UtcNow -ge $deadline) { throw '16-DPU reservation unavailable.' }
+        Write-Host 'Waiting for 16-DPU reservation allocation...'
+        Start-Sleep -Seconds 20
+    } while ($true)
+    $assignmentPath = Join-Path $passDir 'capacity-assignments.json'
+    SaveJson @(@{WorkGroupNames=@($groups[2])}) $assignmentPath
+    CapacityAws @('athena','put-capacity-assignment-configuration','--capacity-reservation-name',$reservation,'--capacity-assignments',"file://$assignmentPath") | Out-Null
+    SaveJson (CapacityAws @('athena','get-capacity-assignment-configuration','--capacity-reservation-name',$reservation)) (Join-Path $passDir 'capacity-assignment-confirmed.json')
+    # Assignment visibility and effective query routing can differ temporarily.
+    foreach ($interval in 1..2) { Write-Host 'Allowing capacity assignment to settle...'; Start-Sleep -Seconds 30 }
+    RunQuery 'large-v3' $groups[2] $largeSql
+} finally {
+    # Stop an outstanding query before releasing its capacity on an error or interruption.
+    if ($script:activeQueryId) {
+        try {
+            $active = (AwsJson @('athena','get-query-execution','--query-execution-id',$script:activeQueryId)).QueryExecution
+            if ($active.Status.State -in 'RUNNING','QUEUED') { AwsJson @('athena','stop-query-execution','--query-execution-id',$script:activeQueryId) | Out-Null }
+        } catch { Write-Warning "Could not confirm query termination: $script:activeQueryId. $_" }
     }
+    # Preserve data and history, but release continuously billed reservation capacity.
+    try {
+        CapacityAws @('athena','cancel-capacity-reservation','--name',$reservation) | Out-Null
+        $releaseDeadline = [DateTime]::UtcNow.AddMinutes(5)
+        do {
+            $cap = CapacityAws @('athena','get-capacity-reservation','--name',$reservation)
+            SaveJson $cap (Join-Path $passDir 'reservation-final.json')
+            if ($cap.CapacityReservation.Status -eq 'CANCELLED' -and $cap.CapacityReservation.AllocatedDpus -eq 0) { break }
+            if ([DateTime]::UtcNow -ge $releaseDeadline) { throw 'Reservation release remains pending.' }
+            Start-Sleep -Seconds 10
+        } while ($true)
+    } catch { Write-Warning "Check reservation $reservation immediately using profile $CapacityProfile. Capacity release was not confirmed: $_" }
 }
 Write-Host "Queries finished. Evidence directory: $passDir"
 Write-Host 'Run collect-results.ps1 after a few minutes for delayed DPU usage.'
-

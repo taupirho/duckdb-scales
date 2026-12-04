@@ -1,8 +1,8 @@
 # Testing DuckDB Scales through Amazon Athena
 
-Two input sizes, two Athena engines, four timed SELECT queries. The subject is DuckDB Scales distributed execution through the Amazon Athena powered by DuckDB preview. Athena engine version 3 is the comparison engine.
+Two input sizes, two Athena engines, four timed SELECT queries. The subject is DuckDB Scales distributed execution through the Amazon Athena powered by DuckDB preview. The small test compares on-demand Athena v3 with DuckDB. The large test compares DuckDB capped at 16 DPUs with Athena v3 on a dedicated 16-DPU reservation. It does not submit a large query to the on-demand Athena workgroup.
 
-**Status: prepared, not cloud-benchmarked.** No cloud timings or multi-worker results have been recorded. The scripts have received local syntax checks; AWS execution remains to be validated in an account. Running the experiment creates resources and incurs charges.
+**Status:** The individual query and reservation operations have been exercised in AWS. This revised combined workflow has local syntax and mocked workflow checks; it has not yet been rerun end-to-end in AWS. Running it creates resources and incurs query and reserved-capacity charges.
 
 ## Files and responsibilities
 
@@ -70,6 +70,8 @@ aws sts get-caller-identity --profile scales-demo
 
 Expected identity: an assumed-role session for `scales-two-runner`. This script creates `trust.json` and `runner-policy.json` locally. If the final identity check fails after successful creation, retry the identity check after a short wait. Inspect an existing role before repeating role creation. Account policies and catalog controls can restrict access even with the supplied policy.
 
+The `-CapacityProfile` identity additionally needs `athena:CreateCapacityReservation`, `athena:GetCapacityReservation`, `athena:PutCapacityAssignmentConfiguration`, `athena:GetCapacityAssignmentConfiguration` and `athena:CancelCapacityReservation` for this experiment's `scales-two-*` reservations. These permissions are not added to the query role. Ask your AWS administrator to provide an authorized capacity-management profile; no root credentials are required.
+
 The policy permits Athena to create its shared service-linked role for `ops.athena.amazonaws.com` if needed. This is separate from the experiment's runner role.
 
 If your machine requires a custom trusted CA bundle, set `AWS_CA_BUNDLE` to that verified PEM file's full local path in this PowerShell window before using AWS commands. The machine-specific bundle used during preparation is excluded from this repository.
@@ -77,20 +79,26 @@ If your machine requires a custom trusted CA bundle, set `AWS_CA_BUNDLE` to that
 ## 3. Check prerequisites
 
 ```powershell
-.\run-two-tests.ps1 -Profile scales-demo
+.\run-two-tests.ps1 -Profile scales-demo -CapacityProfile admin
 ```
 
 Expected output ends with `Preflight passed`. Checks cover identity, DuckDB engine availability in `us-east-1`, local CLI support for `EngineConfiguration`, and the small-file checksum. Actual permission to create resources and query the tables is exercised during execution.
 
 ## 4. Run both tests
 
-This command creates a private S3 bucket, two workgroups and two Glue tables, and runs four billable queries:
+This command creates a private S3 bucket, three workgroups, a temporary 16-DPU Athena reservation and two Glue tables, and runs four billable queries:
 
 ```powershell
-.\run-two-tests.ps1 -Profile scales-demo -Execute
+.\run-two-tests.ps1 -Profile scales-demo -CapacityProfile admin -Execute
 ```
 
-The region is `us-east-1` to match the public data. The DuckDB workgroup permits 0.25–16 DPUs. The same settings apply at both data sizes. The queries run sequentially: small v3, small DuckDB, large DuckDB, large v3. Athena-managed results are used.
+Replace `admin` with the real reservation-management profile name. It must use the same AWS account as `scales-demo`.
+
+The region is `us-east-1` to match the public data. The DuckDB workgroup permits 0.25–16 DPUs. The same settings apply at both data sizes. The queries run sequentially: small on-demand v3, small DuckDB, large DuckDB, large provisioned v3. Athena-managed results are used for all three workgroups.
+
+The third workgroup uses Athena v3 with `min-dpu-count=16` and `max-dpu-count=16` under `athena-query-engine-properties`, with enforced workgroup settings. The script waits for its dedicated reservation to become ACTIVE with 16 allocated DPUs, assigns the workgroup, and allows 60 seconds for assignment to settle. It then submits the large Athena query with result reuse disabled and requires `Statistics.DpuCount=16`. A missing or different value stops the comparison rather than accepting an unverified measurement. The delay alone does not verify capacity use.
+
+The script requests cancellation of the reservation in a `finally` block and checks for CANCELLED with zero allocated DPUs, retaining query history and data. Capacity accrues charges while allocated, including idle time. If the terminal is forcibly closed, use the saved reservation name and capacity profile to cancel it manually as described in section 6.
 
 Each invocation creates a directory named `scales-two-` plus ten generated characters beside the scripts. `resources.json` records its account, region, profile and cloud resource names. The runner prints the full evidence directory path when all queries finish. A fresh `-Execute` invocation creates a new run rather than resuming partial setup.
 
@@ -106,21 +114,9 @@ $RunDirectory = Read-Host 'Paste the full evidence directory path'
 notepad (Join-Path $RunDirectory 'measurements.csv')
 ```
 
-The collector compares ordered query values, verifies 250,000 small-input rows and exports four measurement rows. `TotalMs`, `EngineMs` and `QueueMs` are milliseconds. `ScannedBytes` is the reported scan volume. `PeakDPUs` is the reported peak concurrent capacity; `DpuMillis` is cumulative compute usage. A DuckDB peak above four DPUs is treated as evidence of multiple workers under the preview's four-DPU single-worker limit. Four or below is unconfirmed; a missing metric is pending. Refresh pending metrics by repeating the collection command.
+The collector compares ordered query values, verifies 250,000 small-input rows and exports four measurement rows. For this workflow it also requires the large Athena query to report 16 DPUs. `TotalMs`, `EngineMs` and `QueueMs` are milliseconds. `ScannedBytes` is the reported scan volume. `PeakDPUs` is the reported peak concurrent capacity; `DpuMillis` is cumulative compute usage. A DuckDB peak above four DPUs is treated as evidence of multiple workers under the preview's four-DPU single-worker limit. Four or below is unconfirmed; a missing metric is pending. Refresh pending metrics by repeating the collection command.
 
-These are single observations. To repeat, run `run-two-tests.ps1` with `-Execute` again, reuse the IAM role and collect the new directory separately. To reverse engine order for a subsequent run, edit the `$order` line in section 6 from:
-
-```powershell
-$order = if ($kind -eq 'small') {0,1} else {1,0}
-```
-
-to:
-
-```powershell
-$order = if ($kind -eq 'small') {1,0} else {0,1}
-```
-
-Save before launching the next experiment. Retain the order and all observations; report median and range across successful repeats. Two input sizes establish observations, not an exact distribution threshold.
+These are single observations. A fresh `-Execute` invocation repeats the setup and four queries in a new directory. Keep all observations and report sample sizes, averages and medians. The fixed order is small on-demand Athena, small DuckDB, large DuckDB, large provisioned Athena. The two data sizes do not establish an exact distribution threshold.
 
 ## 6. Inspect interrupted queries
 
@@ -138,6 +134,17 @@ To request cancellation, run the following command, then repeat the status comma
 ```powershell
 aws athena stop-query-execution --query-execution-id $QueryId --profile $QueryProfile --region $QueryRegion
 ```
+
+If execution was interrupted, release its continuously billed reservation using the saved settings:
+
+```powershell
+$RunDirectory = Read-Host 'Paste the full evidence directory path'
+$r = Get-Content -Raw (Join-Path $RunDirectory 'resources.json') | ConvertFrom-Json
+aws athena cancel-capacity-reservation --name $r.CapacityReservation --profile $r.CapacityProfile --region $r.Region
+aws athena get-capacity-reservation --name $r.CapacityReservation --profile $r.CapacityProfile --region $r.Region
+```
+
+Repeat the status command until it reports `CANCELLED` and `AllocatedDpus: 0`. Cancellation leaves the workgroup and query results available. Also check and stop any active query using its saved ID.
 
 ## 7. Clean up
 

@@ -34,6 +34,9 @@ $summary=foreach($kind in @('small','large')){
         elseif($canonical -cne $baseline){throw "Results differ for $kind"}
         $count=($normalized | Measure-Object -Property Rows -Sum).Sum
         if($kind -eq 'small' -and $count -ne 250000){throw 'Unexpected small dataset row count'}
+        if ($kind -eq 'large' -and $engine -eq 'v3' -and $r.LargeAthenaMode -eq 'Provisioned16' -and $q.Statistics.DpuCount -ne 16) {
+            throw 'Large Athena measurement is not verified at 16 DPUs; no comparison exported.'
+        }
         $peak=$q.Statistics.DpuCount
         $distributed=if($engine -eq 'v3'){'N/A'}elseif($null -eq $peak){'Pending metrics'}elseif($peak -gt 4){'Confirmed'}else{'Unconfirmed'}
         [pscustomobject]@{
