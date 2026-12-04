@@ -10,7 +10,7 @@ $summary=foreach($kind in @('small','large')){
     foreach($engine in @('v3','duckdb')){
         $label="$kind-$engine"
         $id=Get-Content (Join-Path $RunDirectory "$label-id.txt")
-        $raw=& aws athena get-query-execution --query-execution-id $id --output json
+        $raw=& aws athena get-query-execution --query-execution-id $id --profile $r.Profile --region $r.Region --output json
         if($LASTEXITCODE){throw "Cannot collect $id"}
         $q=($raw -join [Environment]::NewLine | ConvertFrom-Json).QueryExecution
         $q | ConvertTo-Json -Depth 30 | Set-Content (Join-Path $RunDirectory "$label-execution.json")

@@ -9,7 +9,7 @@ $env:AWS_PROFILE = $Profile
 $env:AWS_PAGER = ''
 if ($CaBundle) { $env:AWS_CA_BUNDLE = (Resolve-Path $CaBundle).Path }
 function AwsJson([string[]]$Arguments) {
-    $reply = & aws @Arguments --output json
+    $reply = & aws @Arguments --profile $Profile --region us-east-1 --output json
     if ($LASTEXITCODE -ne 0) { throw "AWS command failed: $($Arguments[0..1] -join ' ')" }
     if ($reply) { ($reply -join [Environment]::NewLine) | ConvertFrom-Json }
 }
